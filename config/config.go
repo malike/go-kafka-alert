@@ -4,11 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"io/ioutil"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
+	"log"
 	"strings"
 )
 
@@ -40,9 +39,9 @@ var (
 	LogLevel = "ERROR"
 	// ConfigProfile config profile
 	ConfigProfile string
-	//ApplicationName application name
+	// ApplicationName application name
 	ApplicationName string
-	//ConfigServer base url
+	// ConfigServer base url
 	ConfigServer string
 	// AppConfiguration configuration
 	AppConfiguration, _ = LoadConfiguration()
@@ -66,7 +65,7 @@ type SMSConfig struct {
 	SenderName string `json:"smsSender"`
 }
 
-// WebhookConfig : Webhook Config Properties
+// WebhookConfig represents Webhook Config Properties
 type WebhookConfig struct {
 	AppURL string `json:"appURL"`
 	AppKey string `json:"appKey"`
@@ -91,12 +90,19 @@ type DBConfig struct {
 	Collection      string `json:"collection"`
 }
 
-// Configuration represents configuration File
+// Configuration represents the application configuration file.
+//
+// Multi-listener support (Issue #1):
+//   - If "kafkaListeners" is set in the JSON, each entry defines an
+//     independent Kafka consumer (separate topic, group, bootstrap servers).
+//   - If "kafkaListeners" is absent or empty, the legacy "kafkaConfig" field
+//     is used as a single listener — full backward compatibility.
 type Configuration struct {
 	Workers         int               `json:"workers"`
 	LogFileLocation string            `json:"logFileLocation"`
 	Log             bool              `json:"log"`
 	KafkaConfig     KafkaConfig       `json:"kafkaConfig"`
+	KafkaListeners  []KafkaConfig     `json:"kafkaListeners,omitempty"`
 	DbConfig        DBConfig          `json:"dbConfig"`
 	SmsConfig       SMSConfig         `json:"smsConfig"`
 	SMTPConfig      SMTPConfig        `json:"emailConfig"`
@@ -104,42 +110,54 @@ type Configuration struct {
 	Templates       map[string]string `json:"templates"`
 }
 
-// LoadConfiguration loads App Config from File
+// GetKafkaListeners returns the effective list of Kafka listener configs.
+//
+// Priority:
+//  1. If kafkaListeners is defined and non-empty → use it as-is.
+//  2. Otherwise fall back to the legacy kafkaConfig single-listener
+//     (backward compatibility with existing configuration files).
+func (c *Configuration) GetKafkaListeners() []KafkaConfig {
+	if len(c.KafkaListeners) > 0 {
+		return c.KafkaListeners
+	}
+	return []KafkaConfig{c.KafkaConfig}
+}
+
+// LoadConfiguration loads App Config from File or Config Server.
 func LoadConfiguration() (Configuration, error) {
 	var err error
-	var AppConfiguration Configuration
+	var appConfiguration Configuration
 	if len(ConfigProfile) > 0 {
 		fmt.Println("Loading configuration ['" + ConfigProfile + "'] from server.")
-		AppConfiguration, err = loadConfigFromServer(AppConfiguration)
+		appConfiguration, err = loadConfigFromServer(appConfiguration)
 	} else {
 		fmt.Println("Loading configuration file.")
-		AppConfiguration, err = loadConfigFromFile(AppConfiguration)
+		appConfiguration, err = loadConfigFromFile(appConfiguration)
 	}
 	if err != nil {
 		fmt.Println("Error loading configuration. " + err.Error())
 		os.Exit(1)
 	}
-	setLogLevel(LogLevel, &AppConfiguration)
-	return AppConfiguration, nil
+	setLogLevel(LogLevel, &appConfiguration)
+	return appConfiguration, nil
 }
 
 func loadConfigFromServer(configuration Configuration) (Configuration, error) {
 	configFile := ConfigServer + ApplicationName + "-" + ConfigProfile + ".json"
-	configFileResponse, err := http.Get(configFile)
+	configFileResponse, err := http.Get(configFile) // nolint:noctx
 	if err != nil {
 		fmt.Println("Error downloading file [\"" + ConfigProfile + "\" for \"" + ApplicationName + "\"] " + err.Error())
 		return configuration, err
 	}
 	defer configFileResponse.Body.Close()
-	byteValue, err := ioutil.ReadAll(configFileResponse.Body)
+	byteValue, err := io.ReadAll(configFileResponse.Body)
 	if err != nil {
 		fmt.Println("Error reading configuration from Config Server " + err.Error())
 		return configuration, err
 	}
-	er := json.Unmarshal(byteValue, &configuration)
-	if er != nil {
+	if er := json.Unmarshal(byteValue, &configuration); er != nil {
 		fmt.Println("Error parsing json configuration file ")
-		return configuration, err
+		return configuration, er
 	}
 	return configuration, nil
 }
@@ -149,7 +167,7 @@ func loadConfigFromFile(configuration Configuration) (Configuration, error) {
 	dir, _ := filepath.Abs("../")
 	jsonConfig, err := os.Open(dir + "/configuration.json")
 	if err != nil {
-		dir, _ := filepath.Abs("./")
+		dir, _ = filepath.Abs("./")
 		jsonConfig, err = os.Open(dir + "/configuration.json")
 		if err != nil {
 			fmt.Println("Error reading configuration file " + err.Error())
@@ -157,55 +175,43 @@ func loadConfigFromFile(configuration Configuration) (Configuration, error) {
 		}
 	}
 	defer jsonConfig.Close()
-	byteValue, err := ioutil.ReadAll(jsonConfig)
+	byteValue, err := io.ReadAll(jsonConfig)
 	if err != nil {
 		fmt.Println("Error reading configuration file " + err.Error())
 		return configuration, err
 	}
-	er := json.Unmarshal(byteValue, &configuration)
-	if er != nil {
+	if er := json.Unmarshal(byteValue, &configuration); er != nil {
 		fmt.Println("Error parsing json configuration file ")
-		return configuration, err
+		return configuration, er
 	}
 	return configuration, nil
 }
 
-func setLogLevel(logLevel string, Config *Configuration) {
-	if Config.Log {
-		f, err := os.OpenFile(Config.LogFileLocation, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0600)
+func setLogLevel(logLevel string, cfg *Configuration) {
+	if cfg.Log {
+		f, err := os.OpenFile(cfg.LogFileLocation, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0600)
 		if err != nil {
 			log.Fatalf("Error opening log file: %s", err.Error())
-		}
-		if !Config.Log {
-			initLog(ioutil.Discard, ioutil.Discard, ioutil.Discard, ioutil.Discard,
-				false)
-			return
 		}
 		switch strings.ToUpper(logLevel) {
 		case TRACE:
 			initLog(f, f, f, f, true)
-			return
 		case INFO:
-			initLog(ioutil.Discard, f, f, f, true)
-			return
+			initLog(io.Discard, f, f, f, true)
 		case WARNING:
-			initLog(ioutil.Discard, ioutil.Discard, f, f, true)
-			return
+			initLog(io.Discard, io.Discard, f, f, true)
 		case ERROR:
-			initLog(ioutil.Discard, ioutil.Discard, ioutil.Discard, f, true)
-			return
+			initLog(io.Discard, io.Discard, io.Discard, f, true)
 		default:
-			initLog(ioutil.Discard, ioutil.Discard, ioutil.Discard, ioutil.Discard,
-				false)
+			initLog(io.Discard, io.Discard, io.Discard, io.Discard, false)
 			f.Close() // nolint
-			return
 		}
+		return
 	}
-	initLog(ioutil.Discard, ioutil.Discard, ioutil.Discard, ioutil.Discard,
-		false)
+	initLog(io.Discard, io.Discard, io.Discard, io.Discard, false)
 }
 
-// GetTemplate gets Template From Config File
+// GetTemplate returns the template content for the given templateID.
 func (config *Configuration) GetTemplate(templateID string) string {
 	return AppConfiguration.Templates[templateID]
 }
