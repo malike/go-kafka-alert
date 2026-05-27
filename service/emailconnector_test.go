@@ -1,7 +1,6 @@
 package service
 
 import (
-	"fmt"
 	"testing"
 	"time"
 
@@ -10,6 +9,7 @@ import (
 )
 
 var fakeEmailRecipient = "st.malike@gmail.com"
+
 var fakeEmailEvent = db.Event{
 	EventID:   "eventid123456",
 	EventType: "SUBSCRIPTION",
@@ -18,15 +18,15 @@ var fakeEmailEvent = db.Event{
 		"ItemName": "Monthly Delivery of Awesomeness",
 	},
 	Recipient: []string{fakeEmailRecipient},
-	Channel: map[string]bool{
-		"EMAIL": true,
+	Channel: db.EventChannels{
+		Email: &db.ChannelConfig{},
 	},
 }
 
 func TestParseTemplateInvalidChannelEmail(t *testing.T) {
 	config.LoadConfiguration()
-	fakeEmailEvent.Channel = map[string]bool{
-		"SMS": true,
+	fakeEmailEvent.Channel = db.EventChannels{
+		SMS: &db.ChannelConfig{}, // Email not set
 	}
 	_, err := EventForEmail{fakeEmailEvent}.ParseTemplate()
 	if err != nil {
@@ -41,16 +41,18 @@ func TestParseTemplateForAllMessagesEmail(t *testing.T) {
 		"st.malike@yahoo.com",
 		"st.malike@outlook.com",
 	}
-	fakeEmailEvent.Channel = map[string]bool{
-		"EMAIL": true,
-	}
+	fakeEmailEvent.Channel = db.EventChannels{Email: &db.ChannelConfig{}}
+
 	msg, err := EventForEmail{fakeEmailEvent}.ParseTemplate()
 	if err != nil {
 		t.Error("Messages not generated ", err)
 	}
 	if len(msg) != len(fakeEmailEvent.Recipient) {
-		t.Error(fmt.Printf("Messages not generated for all recipients. Expected %d ,"+
-			" Got  %d", len(fakeEmailEvent.Recipient), len(msg)))
+		t.Errorf(
+			"Messages not generated for all recipients. Expected %d, Got %d",
+			len(fakeEmailEvent.Recipient),
+			len(msg),
+		)
 	}
 }
 
@@ -59,20 +61,21 @@ func TestParseTemplateAllMessagesExceptInvalidRecipientsEmail(t *testing.T) {
 	fakeEmailEvent.Recipient = []string{
 		fakeEmailRecipient,
 		"st.malike@malike.com",
-		"233271234567",
+		"233271234567", // invalid email — should be skipped
 	}
-	fakeEmailEvent.Channel = map[string]bool{
-		"EMAIL": true,
-	}
+	fakeEmailEvent.Channel = db.EventChannels{Email: &db.ChannelConfig{}}
+
 	msg, err := EventForEmail{fakeEmailEvent}.ParseTemplate()
 	if err != nil {
 		t.Error("Messages not generated")
 	}
 	if len(msg) != (len(fakeEmailEvent.Recipient) - 1) {
-		t.Error(fmt.Printf("Messages not generated for all recipients, Expected %d Got %d",
-			(len(fakeEmailEvent.Recipient) - 1), len(msg)))
+		t.Errorf(
+			"Messages not generated for all recipients. Expected %d Got %d",
+			len(fakeEmailEvent.Recipient)-1,
+			len(msg),
+		)
 	}
-
 }
 
 func TestParseTemplateInvalidRecipientEmail(t *testing.T) {
@@ -84,12 +87,12 @@ func TestParseTemplateInvalidRecipientEmail(t *testing.T) {
 }
 
 func TestParseTemplateEmail(t *testing.T) {
-	fakeEmailEvent.Recipient = []string{
-		fakeEmailRecipient,
-	}
+	fakeEmailEvent.Recipient = []string{fakeEmailRecipient}
+	fakeEmailEvent.Channel = db.EventChannels{Email: &db.ChannelConfig{}}
+
 	result, err := EventForEmail{fakeEmailEvent}.ParseTemplate()
 	if err != nil {
-		t.Errorf("Test failed. Result unexpected " + err.Error())
+		t.Fatal(err)
 	}
 	if result == nil || result[0].Content == "" {
 		t.Errorf("Test failed. Result unexpected")
@@ -106,25 +109,26 @@ func TestSendMessageWithNilEmail(t *testing.T) {
 }
 
 func TestSendMessageWithContentEmptyEmail(t *testing.T) {
-	msg := db.Message{AlertID: "1234", Content: "", DateCreated: time.Now(), Recipient: "+233201234567"}
+	msg := db.Message{
+		AlertID:     "1234",
+		Content:     "",
+		DateCreated: time.Now(),
+		Recipient:   "+233201234567",
+	}
 	emailEvent := EventForEmail{fakeEmailEvent}
 	emResponse := emailEvent.SendMessage(msg)
 	if emResponse.Status != config.FAILED {
 		t.Error("Empty message should fail.")
 	}
-
 }
 
 func TestSendMessageEmail(t *testing.T) {
 	if testing.Short() {
-		t.Skip("Test doesn't run short mode")
+		t.Skip("Test doesn't run in short mode")
 	}
-	fakeEmailEvent.Recipient = []string{
-		fakeEmailRecipient,
-	}
-	fakeEmailEvent.Channel = map[string]bool{
-		"EMAIL": true,
-	}
+	fakeEmailEvent.Recipient = []string{fakeEmailRecipient}
+	fakeEmailEvent.Channel = db.EventChannels{Email: &db.ChannelConfig{}}
+
 	emailEvent := EventForEmail{fakeEmailEvent}
 	msg, err := emailEvent.ParseTemplate()
 	if err != nil {
@@ -136,14 +140,18 @@ func TestSendMessageEmail(t *testing.T) {
 	}
 	emailResponse := emailEvent.SendMessage(msg[0])
 	if emailResponse.Status != config.SUCCESS {
-		t.Error(fmt.Printf("Message not sent , Expected 'SUCCESS'. Got '%s'. Error : %s",
-			emailResponse.Status, emailResponse.Response))
+		t.Errorf(
+			"Message not sent, Expected 'SUCCESS'. Got '%s'. Error: %s",
+			emailResponse.Status,
+			emailResponse.Response,
+		)
 	}
 }
 
 func BenchmarkParseTemplateForMessageEmail(b *testing.B) {
+	fakeEmailEvent.Channel = db.EventChannels{Email: &db.ChannelConfig{}}
 	for i := 0; i < b.N; i++ {
-		EventForEmail{fakeEmailEvent}.ParseTemplate()
+		EventForEmail{fakeEmailEvent}.ParseTemplate() // nolint:errcheck
 	}
 }
 
@@ -152,12 +160,8 @@ func BenchmarkSendMessageEmail(b *testing.B) {
 		b.Skip("Test is running in short mode")
 	}
 	for i := 0; i < b.N; i++ {
-		fakeEmailEvent.Recipient = []string{
-			fakeEmailRecipient,
-		}
-		fakeEmailEvent.Channel = map[string]bool{
-			"EMAIL": true,
-		}
+		fakeEmailEvent.Recipient = []string{fakeEmailRecipient}
+		fakeEmailEvent.Channel = db.EventChannels{Email: &db.ChannelConfig{}}
 		emailEvent := EventForEmail{fakeEmailEvent}
 		msg, _ := emailEvent.ParseTemplate()
 		emailEvent.SendMessage(msg[0])

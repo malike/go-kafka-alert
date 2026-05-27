@@ -1,7 +1,6 @@
 package service
 
 import (
-	"fmt"
 	"testing"
 	"time"
 
@@ -226,7 +225,7 @@ func TestSendMessage_LiveTwilio(t *testing.T) {
 	}
 	response := smsEvent.SendMessage(msgs[0])
 	if response.Status != config.SUCCESS {
-		t.Errorf(fmt.Sprintf("Expected SUCCESS, got %s: %s", response.Status, response.Response))
+		t.Errorf("Expected SUCCESS, got %s: %s", response.Status, response.Response)
 	}
 }
 
