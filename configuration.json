@@ -2,6 +2,8 @@
   "workers": 4,
   "logFileLocation": "/var/log/go_kafka_alert.log",
   "log": true,
+
+  "_comment_kafka": "Option A — single listener (legacy format, still supported)",
   "kafkaConfig": {
     "bootstrapServers": "localhost:9092",
     "kafkaTopic": "go-kafka-event-stream",
@@ -9,6 +11,25 @@
     "kafkaGroupId": "consumerGroupOne",
     "kafkaTimeout": 50000
   },
+
+  "_comment_listeners": "Option B — multiple independent listeners (Issue #1). When set, kafkaConfig above is ignored.",
+  "kafkaListeners": [
+    {
+      "bootstrapServers": "localhost:9092",
+      "kafkaTopic": "go-kafka-event-stream",
+      "kafkaTopicConfig": "latest",
+      "kafkaGroupId": "consumerGroupOne",
+      "kafkaTimeout": 50000
+    },
+    {
+      "bootstrapServers": "localhost:9092",
+      "kafkaTopic": "go-kafka-reports-stream",
+      "kafkaTopicConfig": "earliest",
+      "kafkaGroupId": "consumerGroupReports",
+      "kafkaTimeout": 50000
+    }
+  ],
+
   "webhookConfig": {
     "appURL": "http://url.",
     "appKey": "Malike"
@@ -35,16 +56,30 @@
     "mongoDB": "go_kafka_alert",
     "collection": "message"
   },
+
+  "_comment_templates": "Template keys follow the pattern EventType_Channel",
   "templates": {
-    "APPFLAG_API": "User {{.UnmappedData.UserName}} has failed to execute service {{.UnmappedData.ServiceName}} {{.UnmappedData.FailureCount}} times in the past {{.UnmappedData.FailureDuration}} minutes",
-    "SERVICEHEALTH_API": "Service {{.UnmappedData.ServiceName}} has failed execution {{.UnmappedData.FailureCount}} in the past {{.UnmappedData.FailureDuration}} minutes",
-    "SUBSCRIPTION_API": "Hello {{.UnmappedData.Name}}, Thanks for subscribing to {{.UnmappedData.ItemName}}",
-    "APPFLAG_SMS": "User {{.UnmappedData.UserName}} has failed to execute service {{.UnmappedData.ServiceName}} {{.UnmappedData.FailureCount}} times in the past {{.UnmappedData.FailureDuration}} minutes",
-    "SERVICEHEALTH_SMS": "Service {{.UnmappedData.ServiceName}} has failed execution {{.UnmappedData.FailureCount}} in the past {{.UnmappedData.FailureDuration}} minutes",
-    "SUBSCRIPTION_SMS": "Hello {{.UnmappedData.Name}}, Thanks for subscribing to {{.UnmappedData.ItemName}}",
+    "APPFLAG_API":        "User {{.UnmappedData.UserName}} has failed to execute service {{.UnmappedData.ServiceName}} {{.UnmappedData.FailureCount}} times in the past {{.UnmappedData.FailureDuration}} minutes",
+    "SERVICEHEALTH_API":  "Service {{.UnmappedData.ServiceName}} has failed execution {{.UnmappedData.FailureCount}} in the past {{.UnmappedData.FailureDuration}} minutes",
+    "SUBSCRIPTION_API":   "Hello {{.UnmappedData.Name}}, Thanks for subscribing to {{.UnmappedData.ItemName}}",
+    "APPFLAG_SMS":        "User {{.UnmappedData.UserName}} has failed to execute service {{.UnmappedData.ServiceName}} {{.UnmappedData.FailureCount}} times in the past {{.UnmappedData.FailureDuration}} minutes",
+    "SERVICEHEALTH_SMS":  "Service {{.UnmappedData.ServiceName}} has failed execution {{.UnmappedData.FailureCount}} in the past {{.UnmappedData.FailureDuration}} minutes",
+    "SUBSCRIPTION_SMS":   "Hello {{.UnmappedData.Name}}, Thanks for subscribing to {{.UnmappedData.ItemName}}",
     "SERVICEHEALTH_EMAIL": "<html><head></head><body> Service {{.UnmappedData.ServiceName}} has failed execution {{.UnmappedData.FailureCount}} in the past {{.UnmappedData.FailureDuration}} minutes </body></html>",
     "SUBSCRIPTION_EMAIL": "<html><head></head><body> Hello {{.UnmappedData.Name}}, Thanks for subscribing to {{.UnmappedData.ItemName}}. Enjoy our service. </body></html>",
     "REPORTATTACHED_EMAIL": "<html><head></head><body> Hello {{.UnmappedData.Name}}, Find attached report for {{.UnmappedData.ItemName}} </body></html>",
     "REPORTEMBEDED_EMAIL": "{{.UnmappedData.Content}}"
+  },
+
+  "_comment_channel_format": "New per-event channel format (Issue #2) — set in the Kafka event JSON, not here",
+  "_comment_channel_example": {
+    "channel": {
+      "sms": {},
+      "email": {},
+      "webhook": {
+        "appURL": "https://my-service.io/hook",
+        "appKey": "my-secret-key"
+      }
+    }
   }
 }
