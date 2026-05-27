@@ -17,17 +17,17 @@ import (
 
 func main() {
 	// ── CLI flags ────────────────────────────────────────────────────────────
-	logLevel          := flag.String("loglevel", "error", "Log level: trace, info, warn, error")
-	name              := flag.String("name", "go-kafka-alert", "Application name")
-	profileTerminal   := flag.String("profile", "", "Configuration profile (Spring Cloud Config)")
-	configServerTerm  := flag.String("config", "http://localhost:8888", "Config server base URL")
-	healthAddr        := flag.String("health", ":8080", "Address for the health check HTTP server")
+	logLevel := flag.String("loglevel", "error", "Log level: trace, info, warn, error")
+	name := flag.String("name", "go-kafka-alert", "Application name")
+	profileTerminal := flag.String("profile", "", "Configuration profile (Spring Cloud Config)")
+	configServerTerm := flag.String("config", "http://localhost:8888", "Config server base URL")
+	healthAddr := flag.String("health", ":8080", "Address for the health check HTTP server")
 	flag.Parse()
 
-	config.LogLevel        = *logLevel
+	config.LogLevel = *logLevel
 	config.ApplicationName = *name
-	config.ConfigProfile   = *profileTerminal
-	config.ConfigServer    = *configServerTerm
+	config.ConfigProfile = *profileTerminal
+	config.ConfigServer = *configServerTerm
 
 	// ── Load configuration ───────────────────────────────────────────────────
 	if _, err := config.LoadConfiguration(); err != nil {
