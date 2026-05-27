@@ -1,6 +1,6 @@
 {
   "workers": 4,
-  "logFileLocation": "/var/log/go_kafka_alert.log",
+  "logFileLocation": "../go_kafka_alert.log",
   "log": true,
 
   "_comment_kafka": "Option A — single listener (legacy format, still supported)",
